@@ -89,10 +89,13 @@ document.getElementById("summarizeButton").addEventListener("click", async () =>
 
     summary.textContent = data.summary || "No summary returned.";
     method.textContent = data.method === "ollama"
-      ? `Local model: ${data.model}`
-      : "Extractive fallback";
-    statusDot.className = "status-dot ok";
-    setMessage(`Processed ${data.sourceCharacters.toLocaleString()} characters.`);
+      ? `Local model: ${data.model}${data.chunks > 1 ? ` (${data.chunks} parts)` : ""}`
+      : "Extractive fallback (no AI model used)";
+    statusDot.className = data.warning ? "status-dot error" : "status-dot ok";
+    setMessage(
+      data.warning || `Processed ${data.sourceCharacters.toLocaleString()} characters.`,
+      Boolean(data.warning)
+    );
   } catch (error) {
     statusDot.className = "status-dot error";
     setMessage(
