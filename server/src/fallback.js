@@ -8,6 +8,9 @@ const STOPWORDS = new Set([
   "by","or","if","it","be","we","i","me","my","he","do"
 ]);
 
+// Share of the source's sentences we are willing to keep, per summary size.
+const KEEP_RATIO = { short: 0.15, balanced: 0.3, detailed: 0.5 };
+
 function tokenize(sentence) {
   return sentence
     .toLowerCase()
@@ -27,23 +30,31 @@ function scoreSentence(sentence, frequencies) {
 
   const lengthBonus = Math.min(words.length / 18, 1);
   const numberBonus = /\d/.test(sentence) ? 1.4 : 0;
-  const actionBonus = /\b(action|deadline|due|must|required|need|decision|next|owner|follow[- ]?up)\b/i.test(sentence) ? 2.0 : 0;
+  const actionBonus = /\b(action|deadline|due|must|required|need|decision|next|owner|follow[- ]?up|escalat\w*|urgent|eta|pending)\b/i.test(sentence) ? 2.0 : 0;
 
   return (score / Math.sqrt(words.length)) + lengthBonus + numberBonus + actionBonus;
 }
 
-export function fallbackSummary(text, maxSentences = 8) {
-  const normalized = text.replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim();
-  if (!normalized) return "";
-
-  const sentences = normalized
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9])/)
+// Tickets and email threads rarely use clean "Sentence. Sentence." prose,
+// so a line break is treated as a sentence boundary too.
+export function splitSentences(text) {
+  return text
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+/g, " ")
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9])|\n+/)
     .map(s => s.trim())
-    .filter(s => s.length > 25);
+    .filter(s => s.length > 15);
+}
 
-  if (sentences.length <= maxSentences) {
-    return sentences.join(" ");
-  }
+export function fallbackSummary(text, maxSentences = 8, size = "balanced") {
+  const sentences = splitSentences(text);
+  if (!sentences.length) return text.trim();
+
+  // Always compress: never return the whole source, however short it is.
+  const ratio = KEEP_RATIO[size] ?? KEEP_RATIO.balanced;
+  const target = Math.max(1, Math.min(maxSentences, Math.ceil(sentences.length * ratio)));
+
+  if (sentences.length === 1) return sentences[0];
 
   const frequencies = new Map();
   for (const sentence of sentences) {
@@ -54,15 +65,11 @@ export function fallbackSummary(text, maxSentences = 8) {
     }
   }
 
-  const ranked = sentences
-    .map((sentence, index) => ({
-      sentence,
-      index,
-      score: scoreSentence(sentence, frequencies)
-    }))
+  return sentences
+    .map((sentence, index) => ({ sentence, index, score: scoreSentence(sentence, frequencies) }))
     .sort((a, b) => b.score - a.score)
-    .slice(0, maxSentences)
-    .sort((a, b) => a.index - b.index);
-
-  return ranked.map(item => item.sentence).join(" ");
+    .slice(0, target)
+    .sort((a, b) => a.index - b.index)       // restore original order
+    .map(item => item.sentence)
+    .join("\n");
 }

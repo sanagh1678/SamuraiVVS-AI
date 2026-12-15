@@ -1,6 +1,6 @@
 import express from "express";
 import cors from "cors";
-import { summarize } from "./summarizer.js";
+import { summarize, checkOllama } from "./summarizer.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 8787);
@@ -14,8 +14,8 @@ app.use(cors({
 
 app.use(express.json({ limit: "2mb" }));
 
-app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "claritysum-server" });
+app.get("/health", async (_req, res) => {
+  res.json({ ok: true, service: "claritysum-server", ollama: await checkOllama() });
 });
 
 app.post("/api/summarize", async (req, res) => {
@@ -42,9 +42,12 @@ app.post("/api/summarize", async (req, res) => {
       summary: result.summary,
       method: result.method,
       model: result.model,
+      chunks: result.chunks,
+      warning: result.warning,
       sourceCharacters: text.length
     });
   } catch (error) {
+    console.error("[server] summarize failed:", error);
     res.status(500).json({ error: "Unable to summarize the supplied text." });
   }
 });
